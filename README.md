@@ -4,7 +4,7 @@ Welcome! This onboarding document walks through the process of creating an Azure
 
 Through this onboarding process, you can:
 1. Deploy a secure boot enabled Azure confidential virtual machine. 
-2. Attach One (1) NVIDIA H100 PCIe Tensor Core GPU in Confidential Computing mode.
+2. Attach One (1) NVIDIA H100 NVL (PCIe) Tensor Core GPU in Confidential Computing mode.
 3. Perform in-guest platform attestation to retrieve raw hardware evidence.
 4. Perform local GPU attestation.
 5. Run AI Workload in HW based Trusted Execution Environments (TEE).
@@ -13,8 +13,9 @@ Through this onboarding process, you can:
 
 ## Virtual Machine Features 
 
-- Next-generation CPUs: AMD 4th Gen EPYC processors with SEV-SNP technology to meet CPU performance for AI training/inference.
-- AI state-of-the-art GPUs: NVIDIA H100 Tensor Core GPUs with 94GB of High Bandwidth Memory 3 (HBM3).
+- VM size: `Standard_NCC40ads_H100_v5` (NCCads H100 v5 series) with 40 vCPUs, 320 GiB of memory, and one GPU.
+- CPU: AMD 4th Gen EPYC (Genoa) processors with SEV-SNP technology to meet CPU performance for AI inference, fine-tuning, and small-to-medium model training.
+- GPU: One NVIDIA H100 NVL Tensor Core GPU (Hopper architecture) per VM, with 94 GiB of High Bandwidth Memory 3 (HBM3).
 - Trusted Execution Environment (TEE) that spans confidential VM on the CPU and attached GPU, enabling secure offload of data, models, and computation to the GPU.
 - VM memory encryption using hardware-generated encryption keys.
 - Encrypted communication over PCIe between confidential VM and GPU.
@@ -65,6 +66,7 @@ If you prefer to go through the steps manually, you can follow these instruction
 
 - [Manual GPU Environment Setup](docs/Confidential-GPU-H100-Manual-Installation-(PMK-with-Powershell).md#upload-package)
 
+
 **Preview Features**:
 
 1. [Confidential GPU AKS Onboarding](docs/Confidential-GPU-H100-AKS-Onboarding.md)
@@ -76,14 +78,6 @@ This onboarding document walks through the process of creating an Azure Kubernet
 Run large language models entirely within your CGPU VM’s hardware Trusted Execution Environment (TEE). After completing the core onboarding steps, you can use the optional quickstart script and reference configurations to install and serve an LLM through an OpenAI-compatible API at `localhost:8000`
 
 The guide uses Microsoft Phi-4, Llama 3.3 70B, Qwen 2.5 72B, and DeepSeek R1 Distill Llama 70B as examples. These are reference implementations intended to provide guidance rather than an exhaustive list of supported models.
-
-3. **Upcoming New NVIDIA GPU Attestation Verifier**
-
-Local GPU attestation is soon going to be migrated to NVIDIA's new `nvattest` verifier. The onboarding package includes an optional preview utility script that builds the verifier in a disposable container and then runs GPU attestation.
-
-To test this preview feature, after completing the core onboarding steps, try `sudo bash utilities-nv-attest-verifier.sh`.
-For more information about the verifier build files and policy, see [src/nv_attest_gpu_verifier/README.md](src/nv_attest_gpu_verifier/README.md).
-
 
 This guidance is currently in preview and does not include an SLA. For comments, feedback, or questions, please open a [az-cgpu-onboarding/Issues](https://github.com/Azure/az-cgpu-onboarding/issues/new?q=is%3Aissue).
 
