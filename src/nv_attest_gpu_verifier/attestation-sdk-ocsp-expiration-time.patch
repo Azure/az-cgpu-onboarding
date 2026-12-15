@@ -1,0 +1,72 @@
+Subject: [PATCH] Expose OCSP response expiration in certificate-chain claims
+
+Microsoft extension for NVIDIA attestation-sdk release/2026.10.02.
+Expose the SDK's existing earliest OCSP nextUpdate as a UTC ISO 8601 timestamp
+(or null when no response was checked). Do not alter OCSP verification, status, caching,
+or claim generation: an expired response still produces claims and the relying
+party policy decides whether it is acceptable. If nextUpdate is absent, NVIDIA's
+existing thisUpdate + 3600-second fallback remains unchanged.
+
+diff --git a/nv-attestation-sdk-cpp/include/nv_attestation/claims.h b/nv-attestation-sdk-cpp/include/nv_attestation/claims.h
+--- a/nv-attestation-sdk-cpp/include/nv_attestation/claims.h
++++ b/nv-attestation-sdk-cpp/include/nv_attestation/claims.h
+@@ -47,2 +47,4 @@ class SerializableCertChainClaims {
+     std::shared_ptr<std::string> m_cert_revocation_reason;
++    // OCSP response expiration (earliest in chain), UTC ISO 8601 or null.
++    std::shared_ptr<std::string> m_cert_ocsp_expiration_time;
+     bool m_ocsp_nonce_matches;
+@@ -55,2 +57,3 @@ class SerializableCertChainClaims {
+         , m_cert_revocation_reason(nullptr)
++        , m_cert_ocsp_expiration_time(nullptr)
+         , m_ocsp_nonce_matches(false)
+@@ -59,2 +62,7 @@ class SerializableCertChainClaims {
+ 
++inline std::shared_ptr<std::string> format_ocsp_expiration_time(time_t timestamp) {
++    std::string formatted;
++    return timestamp > 0 && format_time(timestamp, formatted) == Error::Ok ? std::make_shared<std::string>(formatted) : nullptr;
++}
++
+ /**
+@@ -69,2 +77,3 @@ inline void to_json(nlohmann::json& j, const SerializableCertChainClaims& claims
+     j["x-nvidia-cert-revocation-reason"] = serialize_optional_shared_ptr(claims.m_cert_revocation_reason.get());
++    j["x-nvidia-cert-ocsp-expiration-time"] = serialize_optional_shared_ptr(claims.m_cert_ocsp_expiration_time.get());
+     j["x-nvidia-cert-ocsp-nonce-matches"] = claims.m_ocsp_nonce_matches;
+@@ -83,2 +92,3 @@ inline void from_json(const nlohmann::json& j, SerializableCertChainClaims& out_
+     out_claims.m_cert_revocation_reason = deserialize_optional_shared_ptr<std::string>(j, "x-nvidia-cert-revocation-reason");
++    out_claims.m_cert_ocsp_expiration_time = deserialize_optional_shared_ptr<std::string>(j, "x-nvidia-cert-ocsp-expiration-time");
+     // todo (p0): we are conditionally checking these fields because nras does implement 
+diff --git a/nv-attestation-sdk-cpp/src/claims.cpp b/nv-attestation-sdk-cpp/src/claims.cpp
+--- a/nv-attestation-sdk-cpp/src/claims.cpp
++++ b/nv-attestation-sdk-cpp/src/claims.cpp
+@@ -62,3 +62,4 @@ namespace nvattestation {
+                lhs.m_cert_ocsp_status == rhs.m_cert_ocsp_status &&
+-               compare_shared_ptr(lhs.m_cert_revocation_reason, rhs.m_cert_revocation_reason);
++               compare_shared_ptr(lhs.m_cert_revocation_reason, rhs.m_cert_revocation_reason) &&
++               compare_shared_ptr(lhs.m_cert_ocsp_expiration_time, rhs.m_cert_ocsp_expiration_time);
+     }
+diff --git a/nv-attestation-sdk-cpp/src/gpu/verify.cpp b/nv-attestation-sdk-cpp/src/gpu/verify.cpp
+--- a/nv-attestation-sdk-cpp/src/gpu/verify.cpp
++++ b/nv-attestation-sdk-cpp/src/gpu/verify.cpp
+@@ -228,2 +228,3 @@ static Error check_evidence_arch_verifiable(const std::vector<std::shared_ptr<Gp
+         out_serializable_claims.m_driver_rim_cert_chain.m_cert_revocation_reason = driver_rim_claims.m_cert_chain_claims.ocsp_claims.revocation_reason;
++        out_serializable_claims.m_driver_rim_cert_chain.m_cert_ocsp_expiration_time = format_ocsp_expiration_time(driver_rim_claims.m_cert_chain_claims.ocsp_claims.ocsp_resp_expiration_time);
+         out_serializable_claims.m_driver_rim_signature_verified = driver_rim_claims.m_signature_verified;
+@@ -256,2 +257,3 @@ static Error check_evidence_arch_verifiable(const std::vector<std::shared_ptr<Gp
+         out_serializable_claims.m_vbios_rim_cert_chain.m_cert_revocation_reason = vbios_rim_claims.m_cert_chain_claims.ocsp_claims.revocation_reason;
++        out_serializable_claims.m_vbios_rim_cert_chain.m_cert_ocsp_expiration_time = format_ocsp_expiration_time(vbios_rim_claims.m_cert_chain_claims.ocsp_claims.ocsp_resp_expiration_time);
+         out_serializable_claims.m_vbios_rim_signature_verified = vbios_rim_claims.m_signature_verified;
+@@ -273,2 +275,3 @@ static Error check_evidence_arch_verifiable(const std::vector<std::shared_ptr<Gp
+         out_serializable_claims.m_ar_cert_chain.m_cert_revocation_reason = gpu_evidence_claims.m_attestation_report_claims.m_cert_chain_claims.ocsp_claims.revocation_reason;
++        out_serializable_claims.m_ar_cert_chain.m_cert_ocsp_expiration_time = format_ocsp_expiration_time(gpu_evidence_claims.m_attestation_report_claims.m_cert_chain_claims.ocsp_claims.ocsp_resp_expiration_time);
+         out_serializable_claims.m_ar_cert_chain.m_ocsp_nonce_matches = gpu_evidence_claims.m_attestation_report_claims.m_cert_chain_claims.ocsp_claims.nonce_matches;
+diff --git a/nv-attestation-sdk-cpp/src/switch/verify.cpp b/nv-attestation-sdk-cpp/src/switch/verify.cpp
+--- a/nv-attestation-sdk-cpp/src/switch/verify.cpp
++++ b/nv-attestation-sdk-cpp/src/switch/verify.cpp
+@@ -138,2 +138,3 @@ Error LocalSwitchVerifier::set_switch_evidence_claims(const SwitchEvidenceClaims
+     out_serializable_claims.m_ar_cert_chain_claims.m_cert_revocation_reason = switch_evidence_claims.m_attestation_report_claims.m_cert_chain_claims.ocsp_claims.revocation_reason;
++    out_serializable_claims.m_ar_cert_chain_claims.m_cert_ocsp_expiration_time = format_ocsp_expiration_time(switch_evidence_claims.m_attestation_report_claims.m_cert_chain_claims.ocsp_claims.ocsp_resp_expiration_time);
+     out_serializable_claims.m_ar_cert_chain_claims.m_ocsp_nonce_matches = switch_evidence_claims.m_attestation_report_claims.m_cert_chain_claims.ocsp_claims.nonce_matches;
+@@ -162,2 +163,3 @@ Error LocalSwitchVerifier::set_vbios_rim_claims(const RimDocument& vbios_rim, co
+     out_serializable_claims.m_bios_rim_cert_chain.m_cert_revocation_reason = vbios_rim_claims.m_cert_chain_claims.ocsp_claims.revocation_reason;
++    out_serializable_claims.m_bios_rim_cert_chain.m_cert_ocsp_expiration_time = format_ocsp_expiration_time(vbios_rim_claims.m_cert_chain_claims.ocsp_claims.ocsp_resp_expiration_time);
+     out_serializable_claims.m_bios_rim_cert_chain.m_ocsp_nonce_matches = vbios_rim_claims.m_cert_chain_claims.ocsp_claims.nonce_matches;
